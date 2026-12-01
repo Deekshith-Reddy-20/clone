@@ -10,7 +10,7 @@
 |------|-------|
 | Repository | `/root/karyuk-cc` (`origin` → `git@github.com:Deekshith-Reddy-20/clone.git`) |
 | Baseline commit (pre-evidence pin) | `a567b69b9cb2344a850c2f850e477bb3bb51583d` |
-| Evidence commit | *see tip after `docs/qa` pin — use `git log -1 --oneline -- docs/qa/KAN-7-KRY-002-handoff.md`* |
+| Evidence commit | `609da634fb6ac09ffcc3601c6f9538d835097062` |
 | Prior reported evidence | `docs/qa/artifacts/kry-002-tenant-security-20261201.json` (**preserve as reported**) |
 | Fresh verification | `docs/qa/artifacts/kry-002-fresh-verification-20261201.json` (**label: fresh**) |
 
