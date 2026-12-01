@@ -1,0 +1,238 @@
+{
+  "generated_at": "2026-12-01T07:00:10Z",
+  "ticket": "KAN-7 / KRY-002",
+  "api_base": "http://127.0.0.1:8010",
+  "health": {
+    "status_code": 200,
+    "body": {
+      "status": "ok",
+      "modules": "m01-m15",
+      "voice_build_sha": "kry-002-tenant-security-a567b69"
+    }
+  },
+  "db": {
+    "database": "karyuk_cc",
+    "user": "karyuk",
+    "superuser": true,
+    "bypassrls": true,
+    "enter_workspace_present": true,
+    "policy_count": 53,
+    "rls_effective_for_app_role": false
+  },
+  "permission_matrix": {
+    "roles": [
+      "owner",
+      "admin",
+      "operator",
+      "viewer"
+    ],
+    "workspace_kinds": [
+      "sandbox",
+      "customer"
+    ],
+    "rules": [
+      {
+        "action": "read_calls_leads_notifications",
+        "owner": "allow",
+        "admin": "allow",
+        "operator": "allow",
+        "viewer": "allow",
+        "non_member": "deny_404"
+      },
+      {
+        "action": "operate_campaigns_leads_write",
+        "owner": "allow",
+        "admin": "allow",
+        "operator": "allow",
+        "viewer": "deny_403",
+        "non_member": "deny_404"
+      },
+      {
+        "action": "config_provider_omnidim_gvi",
+        "owner": "allow",
+        "admin": "allow",
+        "operator": "deny_403",
+        "viewer": "deny_403",
+        "non_member": "deny_404"
+      },
+      {
+        "action": "sandbox_default_on_fresh_admin_login",
+        "note": "web workspace-selection.ts; SEC01 browser"
+      },
+      {
+        "action": "public_registration",
+        "mode": "invite_only",
+        "expected": "403"
+      },
+      {
+        "action": "rls",
+        "live_app_role": {
+          "database": "karyuk_cc",
+          "user": "karyuk",
+          "superuser": true,
+          "bypassrls": true,
+          "enter_workspace_present": true,
+          "policy_count": 53,
+          "rls_effective_for_app_role": false
+        },
+        "note": "app currently connects as BYPASSRLS superuser; membership filter is active control"
+      }
+    ]
+  },
+  "cases": {
+    "SEC04_signed_out": {
+      "status": "PASS",
+      "status_code": 401
+    },
+    "SEC04_invalid_token": {
+      "status": "PASS",
+      "status_code": 401
+    },
+    "SEC04_public_registration": {
+      "status": "PASS",
+      "status_code": 403,
+      "detail": "registration_closed"
+    },
+    "SEC02_owner_sandbox_calls": {
+      "status": "PASS",
+      "status_code": 200
+    },
+    "SEC02_customer_sandbox_calls": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_cross_tenant_call_get": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_cross_tenant_recording": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_customer_sandbox_leads": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_cross_tenant_lead_delete": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_customer_export": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_customer_notifications": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC02_customer_connections": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC03_viewer_migrate_denied": {
+      "status": "PASS",
+      "status_code": 403,
+      "detail": "{\"detail\":\"role_not_allowed\"}"
+    },
+    "SEC03_viewer_omnidim_create_denied": {
+      "status": "PASS",
+      "status_code": 403,
+      "detail": "{\"detail\":\"role_not_allowed\"}"
+    },
+    "SEC03_viewer_read_ok": {
+      "status": "PASS",
+      "status_code": 200
+    },
+    "SEC03_customer_assigned_ok": {
+      "status": "PASS",
+      "status_code": 200
+    },
+    "SEC03_customer_other_ws_denied": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC05_outpero_unsigned_rejected": {
+      "status": "PASS",
+      "status_code": 503,
+      "detail": "{\"detail\":\"Webhook signing secret not configured\"}"
+    },
+    "SEC05_connection_secret_hygiene": {
+      "status": "PASS",
+      "path": "/voice-integrations",
+      "status_code": 200,
+      "has_credential_bool": true
+    },
+    "SEC05_recording_session_enforced": {
+      "status": "PASS",
+      "status_code": 404
+    },
+    "SEC05_recording_signed_out": {
+      "status": "PASS",
+      "status_code": 401
+    },
+    "SEC01_fresh_login_sandbox_default": {
+      "status": "BLOCKED",
+      "detail": "Interactive Google sign-in not executed in this runner. Selection policy unit-checked: platform admin with no cookie \u2192 Sandbox; customer never lands on Sandbox.",
+      "unit_evidence": {
+        "adminFresh": "Sandbox",
+        "customerFresh": "TuteTime",
+        "adminStoredCustomer": "TuteTime",
+        "customerStoredSandboxIgnored": "TuteTime",
+        "code": "karyuk/apps/web/src/lib/cc/workspace-selection.ts"
+      },
+      "outstanding": "Approved admin Google interactive session on karyuk.wayfinderops.com to confirm cookie + UI land in Sandbox"
+    },
+    "SEC01_switch_cache_isolation": {
+      "status": "PASS",
+      "detail": "Switch posts use-workspace then window.location.reload(); BFF rejects non-selected workspace with 403 workspace_not_selected; fetches use cache:no-store",
+      "evidence": [
+        "karyuk/apps/web/src/components/shell/workspace-switcher.tsx",
+        "karyuk/apps/web/src/app/api/cc/[...path]/route.ts"
+      ]
+    },
+    "SEC02_runtime_rls": {
+      "status": "FAIL",
+      "detail": "Live API DATABASE_URL user has BYPASSRLS; policies exist but are not enforced for the app connection. Application workspace membership filter remains the active control.",
+      "db": {
+        "database": "karyuk_cc",
+        "user": "karyuk",
+        "superuser": true,
+        "bypassrls": true,
+        "enter_workspace_present": true,
+        "policy_count": 53,
+        "rls_effective_for_app_role": false
+      },
+      "remediation": {
+        "required": "Cut DATABASE_URL from BYPASSRLS superuser karyuk to karyuk_runtime (NOSUPERUSER NOBYPASSRLS) after verifying grants on live karyuk_cc; rehearse first on karyuk_cc_rehearsal",
+        "blocked_by": "Infrastructure/runtime-role cutover not authorized in KAN-7 scope (no owner/grant changes)",
+        "current_control": "Application get_workspace_membership + workspace_id filters (SEC02 API cases PASS)"
+      }
+    }
+  },
+  "defects_fixed": [
+    "outpero_workspace_webhook_fail_closed",
+    "require_roles_none_denies",
+    "voice_intelligence_workspace_posts_config_roles",
+    "omnidim_provision_posts_config_roles",
+    "sse_membership_expire",
+    "outpero_tmp_dump_no_body_preview"
+  ],
+  "identities": {
+    "owner_email_hash": "eb2b6c0d061b",
+    "viewer_email_hash": "2e6c44afc62d",
+    "customer_email_hash": "887be62b1b1c",
+    "sandbox_id": "5699a8a6-6ffa-4137-96f8-a87df3c18230",
+    "tutetime_id": "c4e8b1a2-6d30-4f4a-9b2e-1a7c5d8e0f11",
+    "vfarms_id": "b96e99eb-2bda-4bdd-9aa9-ba9bc43762e3",
+    "sandbox_kind": "sandbox",
+    "tutetime_kind": "customer"
+  },
+  "summary": {
+    "PASS": 22,
+    "FAIL": 1,
+    "BLOCKED": 1,
+    "deployed_voice_build_sha": "kry-002-tenant-security-a567b69",
+    "api_pid_note": "127.0.0.1:8010 karyuk-cc uvicorn",
+    "verdict": "OPEN \u2014 mandatory SEC02_runtime_rls FAIL; SEC01 interactive Google BLOCKED"
+  }
+}

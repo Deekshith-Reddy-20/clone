@@ -79,6 +79,22 @@ class OutperoWebhookHttpTests(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 401)
 
+    def test_rejects_when_signing_secret_missing(self) -> None:
+        self.agent.webhook_signing_secret = ""
+        self.db.add(self.agent)
+        self.db.commit()
+        body = b'{"event":"call.ended","call_id":"c_unsigned","status":"completed"}'
+        res = self.client.post(
+            f"/v1/webhooks/outpero/{self.ws.id}",
+            content=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-Outpero-Agent-Slug": "agent-1",
+            },
+        )
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(res.json().get("detail"), "Webhook signing secret not configured")
+
     def test_accepts_valid_signature_and_processes(self) -> None:
         payload = {
             "event": "call.ended",

@@ -1,0 +1,16 @@
+{
+  "generated_at": "2026-12-01T07:24:26Z",
+  "case": "SEC01_interactive_google",
+  "status": "BLOCKED",
+  "reached": "Google OAuth account chooser for wayfinderops.com",
+  "start_url": "https://karyuk.wayfinderops.com/api/auth/google/start",
+  "sign_in_page": "https://karyuk.wayfinderops.com/sign-in",
+  "oauth_host": "accounts.google.com",
+  "deployed_web": "karyuk-web:local",
+  "outstanding": "Account holder must complete Google interactive sign-in for approved admin, then customer-only account",
+  "supporting_unit_check": {
+    "adminFresh": "Sandbox",
+    "customerFresh": "non-sandbox first authorised workspace",
+    "code": "karyuk/apps/web/src/lib/cc/workspace-selection.ts"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "owner": {
+    "identity": [
+      "karyuk",
+      "karyuk",
+      "karyuk_cc_rehearsal"
+    ],
+    "flags": [
+      true,
+      true,
+      true
+    ],
+    "member_of": [
+      "karyuk_app",
+      "karyuk_rehearsal_auditor",
+      "karyuk_rehearsal_runtime"
+    ],
+    "app_usage": true,
+    "public_usage": true,
+    "calls_select": true,
+    "memberships_select": true,
+    "enter_exec": true,
+    "enter_exists": true,
+    "policies": 53,
+    "calls_n": 255,
+    "memberships_n": 2,
+    "workspaces_n": 2,
+    "users_n": 1,
+    "roles": [
+      [
+        "karyuk",
+        true,
+        true,
+        true
+      ],
+      [
+        "karyuk_app",
+        false,
+        false,
+        false
+      ],
+      [
+        "karyuk_rehearsal_auditor",
+        false,
+        false,
+        false
+      ],
+      [
+        "karyuk_rehearsal_runtime",
+        false,
+        false,
+        false
+      ],
+      [
+        "karyuk_runtime",
+        false,
+        false,
+        true
+      ]
+    ],
+    "alembic": "20261130_0024",
+    "calls_grants": [],
+    "enter_acl": "NULL",
+    "app_nspacl": null,
+    "calls_forcerls": "(True, False)"
+  },
+  "runtime": {
+    "identity": [
+      "karyuk_runtime",
+      "karyuk_runtime",
+      "karyuk_cc_rehearsal"
+    ],
+    "flags": [
+      false,
+      false,
+      true
+    ],
+    "member_of": [
+      "karyuk_app"
+    ],
+    "app_usage": false,
+    "public_usage": true,
+    "calls_select": false,
+    "memberships_select": false,
+    "enter_exec": "ERR ProgrammingError:(psycopg.errors.InsufficientPrivilege) permission denied for schema app",
+    "enter_exists": "ERR ProgrammingError:(psycopg.errors.InsufficientPrivilege) permission denied for schema app",
+    "policies": 53,
+    "calls_n": "ERR ProgrammingError",
+    "memberships_n": "ERR ProgrammingError",
+    "workspaces_n": "ERR ProgrammingError",
+    "users_n": "ERR ProgrammingError"
+  }
+}

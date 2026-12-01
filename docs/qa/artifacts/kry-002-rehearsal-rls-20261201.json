@@ -1,0 +1,23 @@
+{
+  "user_db": [
+    "karyuk_runtime",
+    "karyuk_cc_rehearsal"
+  ],
+  "enter_funcs_visible": [
+    "enter_actor",
+    "enter_call",
+    "enter_inbound_key",
+    "enter_webhook_event",
+    "enter_workspace"
+  ],
+  "set_role_errors": [
+    "karyuk_rehearsal_runtime:ProgrammingError"
+  ],
+  "set_role": "karyuk_app",
+  "calls_without_context": "ProgrammingError:(psycopg.errors.InsufficientPrivilege) permission denied for table calls",
+  "probe_membership": {
+    "ws": "5699a8a6",
+    "user": "8405ee53"
+  },
+  "enter_err": "ProgrammingError:(psycopg.errors.InsufficientPrivilege) permission denied for schema app"
+}

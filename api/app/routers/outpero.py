@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -108,6 +109,10 @@ class CreateStayReservationRequest(BaseModel):
     caller_confirmed: bool = False
     callerConfirmed: bool | None = None
     confirm: bool | None = None
+    caller_accepted_booking_terms: bool = False
+    callerAcceptedBookingTerms: bool | None = None
+    booking_terms_version: str | None = None
+    bookingTermsVersion: str | None = None
 
 
 class CreateStaffFollowupRequest(BaseModel):
@@ -119,6 +124,52 @@ class CreateStaffFollowupRequest(BaseModel):
     check_out: str | None = None
     guest_count: int | None = None
     notes: str | None = None
+
+
+class HoldStayForCallbackRequest(BaseModel):
+    quote_ref: str | None = None
+    quoteRef: str | None = None
+    guest_name: str | None = None
+    guestName: str | None = None
+    callback_phone: str | None = None
+    callbackPhone: str | None = None
+    caller_phone: str | None = None
+    phone: str | None = None
+    preferred_check_in_time: str | None = None
+    preferred_check_out_time: str | None = None
+    preferredCheckInTime: str | None = None
+    preferredCheckOutTime: str | None = None
+    caller_accepted_quote: bool = False
+    callerAcceptedQuote: bool | None = None
+    caller_agreed_callback: bool = False
+    callerAgreedCallback: bool | None = None
+    # Distinct from quote accept / callback consent — applicable booking terms.
+    caller_accepted_booking_terms: bool = False
+    callerAcceptedBookingTerms: bool | None = None
+    booking_terms_version: str | None = None
+    bookingTermsVersion: str | None = None
+    call_id: str | None = None
+    provider_call_id: str | None = None
+    providerCallId: str | None = None
+    outpero_call_id: str | None = None
+
+
+class LookupHoldRequest(BaseModel):
+    quote_ref: str | None = None
+    quoteRef: str | None = None
+
+
+class RecordPaymentRequest(BaseModel):
+    staff_label: str | None = None
+    staffLabel: str | None = None
+    payment_note: str | None = None
+    paymentNote: str | None = None
+
+
+class RecordContactAttemptRequest(BaseModel):
+    staff_label: str | None = None
+    staffLabel: str | None = None
+    note: str | None = None
 
 
 def _serialize_lead(lead: Lead) -> dict[str, Any]:
@@ -194,9 +245,14 @@ def _serialize_call(
             "captured",
         }
     }
+    if lead is not None and lead.workspace_id != call.workspace_id:
+        lead = None
+        linked_lead_id = None
+    else:
+        linked_lead_id = call.lead_id
     payload: dict[str, Any] = {
         "id": call.id,
-        "lead_id": call.lead_id,
+        "lead_id": linked_lead_id,
         "outpero_agent_id": call.outpero_agent_id,
         "agent_name": agent.name if agent else None,
         "lead_name": lead.name if lead else None,
@@ -229,7 +285,10 @@ def _serialize_call(
             }
         },
         "quote_evidence": _quote_evidence_from_captured(captured),
-        "recording_url": call.recording_url if include_transcript else None,
+        # Never expose tokenized provider recording URLs to the client; use the
+        # authorized /calls/{id}/recording proxy via recording_available.
+        "recording_url": None,
+        "recording_available": _call_recording_available(call),
         "provider": call.provider,
         "provider_call_sid": call.provider_call_sid,
         "is_test": call.is_test,
@@ -241,6 +300,53 @@ def _serialize_call(
         not in ("completed", "failed", "canceled", "busy", "no_answer"),
     }
     return payload
+
+
+def _call_recording_available(call: Call) -> bool:
+    from app.services.tenant_access import recording_is_available
+
+    return recording_is_available(call.recording_url)
+
+
+def _enrich_linked_call_media(db: Session, workspace_id: UUID, call: Call) -> Call:
+    """Best-effort authorized provider lookup for missing transcript/recording."""
+    from app.models.voice_integrations import VoiceProviderConnection
+    from app.services.tenant_access import recording_is_available
+    from app.services.voice_providers.http_read import open_read_sender
+    from app.services.voice_providers.platform_ops import enrich_call_media_from_provider
+
+    needs_transcript = not call.transcript
+    needs_recording = not recording_is_available(call.recording_url)
+    if not needs_transcript and not needs_recording:
+        return call
+    if call.provider not in {"omnidimension", "sarvam_samvaad"}:
+        return call
+    sender = None
+    connection = db.scalar(
+        select(VoiceProviderConnection).where(
+            VoiceProviderConnection.workspace_id == workspace_id,
+            VoiceProviderConnection.provider_type == call.provider,
+        )
+    )
+    if connection is not None:
+        try:
+            sender = open_read_sender(db, workspace_id=workspace_id, connection_id=connection.id)
+        except Exception:  # noqa: BLE001 — Omnidim credential path below still applies
+            sender = None
+    try:
+        # Omnidim media resolve uses the existing API-key ingest path even when
+        # provider_live_reads_enabled is off; Sarvam still needs the live sender.
+        enrich_call_media_from_provider(
+            db,
+            workspace_id=workspace_id,
+            call_id=call.id,
+            sender=sender,
+            live_http=sender is not None,
+        )
+    except Exception:  # noqa: BLE001
+        return call
+    refreshed = db.get(Call, call.id)
+    return refreshed or call
 
 
 @workspace_router.get("/status")
@@ -265,6 +371,12 @@ def outpero_status(
             "check_stay_availability": (
                 f"{settings.public_api_base_url.rstrip('/')}/v1/webhooks/outpero/{workspace_id}/actions/check_stay_availability"
             ),
+            "hold_stay_for_callback": (
+                f"{settings.public_api_base_url.rstrip('/')}/v1/webhooks/outpero/{workspace_id}/actions/hold_stay_for_callback"
+            ),
+            "lookup_hold_by_quote": (
+                f"{settings.public_api_base_url.rstrip('/')}/v1/webhooks/outpero/{workspace_id}/actions/lookup_hold_by_quote"
+            ),
             "create_stay_reservation": (
                 f"{settings.public_api_base_url.rstrip('/')}/v1/webhooks/outpero/{workspace_id}/actions/create_stay_reservation"
             ),
@@ -281,6 +393,8 @@ def outpero_status(
             "sync_leads_and_transcripts",
             "mid_call_lead_context_action",
             "vfarms_check_stay_availability",
+            "vfarms_hold_stay_for_callback",
+            "vfarms_lookup_hold_by_quote",
             "vfarms_create_stay_reservation",
             "vfarms_create_staff_followup",
         ],
@@ -507,9 +621,16 @@ def get_outpero_call(
     _m: Membership = Depends(get_workspace_membership),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    """Load a workspace call by verified id for the Calls detail pane.
+
+    Accepts any provider owned by the workspace so "Open linked call" can resolve
+    OmniDimension (and other) rows that are outside the Outpero-only list feed.
+    Never matches by phone number or nearby timestamps.
+    """
     call = db.get(Call, call_id)
-    if not call or call.workspace_id != workspace_id or call.provider != "outpero":
-        raise HTTPException(status_code=404, detail="Outpero call not found")
+    if not call or call.workspace_id != workspace_id:
+        raise HTTPException(status_code=404, detail="Call not found")
+    call = _enrich_linked_call_media(db, workspace_id, call)
     agent = (
         get_agent(db, workspace_id, call.outpero_agent_id) if call.outpero_agent_id else None
     )
@@ -521,6 +642,8 @@ def get_outpero_call(
 def list_outpero_calls(
     workspace_id: UUID,
     agent_id: UUID | None = None,
+    employee_id: UUID | None = None,
+    direction: str | None = None,
     outcome: str | None = None,
     disposition: str | None = None,
     is_test: bool | None = None,
@@ -530,9 +653,34 @@ def list_outpero_calls(
     _m: Membership = Depends(get_workspace_membership),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
-    stmt = select(Call).where(Call.workspace_id == workspace_id, Call.provider == "outpero")
+    from app.config import get_settings
+
+    try:
+        from app.services.voice_providers.omnidim_call_log_sync import maybe_synchronise_omnidim_calls
+        from app.services.voice_providers.samvaad_history import maybe_synchronise_samvaad_calls
+
+        maybe_synchronise_samvaad_calls(db, workspace_id=workspace_id)
+        maybe_synchronise_omnidim_calls(db, workspace_id=workspace_id)
+    except Exception:
+        pass
+
+    tutetime = (get_settings().tutetime_workspace_id or "").strip()
+    if str(workspace_id) == tutetime:
+        stmt = select(Call).where(
+            Call.workspace_id == workspace_id,
+            or_(
+                Call.provider == "outpero",
+                (Call.provider == "omnidimension") & Call.employee_id.is_not(None),
+            ),
+        )
+    else:
+        stmt = select(Call).where(Call.workspace_id == workspace_id, Call.provider == "outpero")
     if agent_id:
         stmt = stmt.where(Call.outpero_agent_id == agent_id)
+    if employee_id is not None:
+        stmt = stmt.where(Call.employee_id == employee_id)
+    if direction in {"inbound", "outbound"}:
+        stmt = stmt.where(Call.direction == direction)
     if outcome:
         stmt = stmt.where(Call.outcome == outcome)
     if disposition:
@@ -543,6 +691,9 @@ def list_outpero_calls(
         stmt = stmt.where(Call.lead_id.is_not(None))
     stmt = stmt.order_by(Call.created_at.desc()).limit(limit)
     rows = db.scalars(stmt).all()
+    from app.services.canonical_integrity import filter_active_calls
+
+    rows = filter_active_calls(rows)
 
     agent_ids = {c.outpero_agent_id for c in rows if c.outpero_agent_id}
     lead_ids = {c.lead_id for c in rows if c.lead_id}
@@ -684,6 +835,110 @@ def list_availability_activity_endpoint(
     return {"items": items, "count": len(items)}
 
 
+@workspace_router.get("/holds")
+def list_stay_holds(
+    workspace_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    _m: Membership = Depends(get_workspace_membership),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.vfarms.hold_handoff import list_holds
+
+    items = list_holds(db, workspace_id=workspace_id, limit=limit)
+    return {"items": items, "count": len(items)}
+
+
+@workspace_router.get("/staff-handoffs")
+def list_stay_staff_handoffs(
+    workspace_id: UUID,
+    limit: int = Query(default=50, ge=1, le=100),
+    membership: Membership = Depends(get_workspace_membership),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.vfarms.hold_handoff import list_staff_handoffs
+
+    items = list_staff_handoffs(
+        db,
+        workspace_id=workspace_id,
+        limit=limit,
+        actor_role=membership.role,
+    )
+    return {"items": items, "count": len(items)}
+
+
+@workspace_router.post("/staff-handoffs/{handoff_id}/contact-attempt")
+def record_handoff_contact_attempt(
+    workspace_id: UUID,
+    handoff_id: UUID,
+    body: RecordContactAttemptRequest,
+    _m: Membership = Depends(get_workspace_membership),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.vfarms.hold_handoff import record_contact_attempt
+
+    result = record_contact_attempt(
+        db,
+        workspace_id=workspace_id,
+        handoff_id=handoff_id,
+        note=body.note or "",
+        staff_label=body.staff_label or body.staffLabel or "staff",
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=404, detail=result.get("error") or "handoff_not_found")
+    return result
+
+
+@workspace_router.post("/staff-handoffs/{handoff_id}/record-payment")
+def record_handoff_verified_payment(
+    workspace_id: UUID,
+    handoff_id: UUID,
+    body: RecordPaymentRequest,
+    _m: Membership = Depends(get_workspace_membership),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    from app.services.vfarms.hold_handoff import record_verified_payment_and_confirm
+
+    result = record_verified_payment_and_confirm(
+        db,
+        workspace_id=workspace_id,
+        handoff_id=handoff_id,
+        staff_label=body.staff_label or body.staffLabel or "staff",
+        payment_note=body.payment_note or body.paymentNote,
+    )
+    if not result.get("ok") and result.get("error") == "handoff_not_found":
+        raise HTTPException(status_code=404, detail="Handoff not found")
+    return result
+
+
+@workspace_router.post("/staff-handoffs/{handoff_id}/reveal-callback")
+def reveal_handoff_callback(
+    workspace_id: UUID,
+    handoff_id: UUID,
+    membership: Membership = Depends(get_workspace_membership),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Isolated-QA staff reveal of consented callback. Fail-closed when disabled."""
+    from app.services.vfarms.hold_handoff import reveal_staff_callback
+
+    result = reveal_staff_callback(
+        db,
+        workspace_id=workspace_id,
+        handoff_id=handoff_id,
+        actor_user_id=membership.user_id,
+        actor_role=membership.role,
+    )
+    error = result.get("error")
+    if result.get("ok"):
+        return result
+    if error == "handoff_not_found":
+        raise HTTPException(status_code=404, detail="Handoff not found")
+    if error in {"reveal_disabled", "insufficient_role", "reveal_not_sandbox"}:
+        raise HTTPException(status_code=403, detail=error)
+    if error in {"callback_consent_missing", "hold_not_active", "callback_unavailable"}:
+        raise HTTPException(status_code=409, detail=error)
+    raise HTTPException(status_code=400, detail=error or "reveal_failed")
+
+
 @workspace_router.get("/availability-activity/{activity_id}")
 def get_availability_activity_endpoint(
     workspace_id: UUID,
@@ -736,6 +991,9 @@ def _process_webhook_background(
 ) -> None:
     db = SessionLocal()
     try:
+        from app.services.tenant_access import bind_webhook_event
+
+        bind_webhook_event(db, event_id)
         event = db.get(OutperoWebhookEvent, event_id)
         agent = db.get(OutperoAgent, agent_id) if agent_id else None
         if agent and agent.workspace_id != workspace_id:
@@ -768,6 +1026,9 @@ def _process_inbound_webhook_background(
 ) -> None:
     db = SessionLocal()
     try:
+        from app.services.tenant_access import bind_webhook_event
+
+        bind_webhook_event(db, event_id)
         connection = db.get(OutperoInboundConnection, connection_id)
         event = db.get(OutperoWebhookEvent, event_id)
         if connection is None or event is None:
@@ -857,7 +1118,8 @@ async def outpero_inbound_call_ended_webhook(
                 "diag": diag,
                 "header_names": sorted({k.lower() for k in request.headers.keys()}),
                 "content_type": request.headers.get("content-type"),
-                "body_preview": raw[:800].decode("utf-8", errors="replace"),
+                "body_sha256": hashlib.sha256(raw).hexdigest()[:16],
+                "body_bytes": len(raw),
             }
             Path("/tmp/outpero-inbound-last-fail.json").write_text(
                 _json.dumps(dump, indent=2), encoding="utf-8"
@@ -914,9 +1176,8 @@ async def outpero_inbound_call_ended_webhook(
                 _json.dumps(
                     {
                         "reason": deny,
-                        "expected_did": connection.did_e164,
                         "expected_slug": connection.employee_slug,
-                        "flat": flat,
+                        "event": flat.get("event"),
                     },
                     default=str,
                 ),
@@ -1022,18 +1283,19 @@ async def outpero_call_ended_webhook(
         or settings.outpero_webhook_shared_secret
         or ""
     )
-    signature_required = bool(secret)
-    if signature_required:
-        ok = verify_outpero_signature(
-            secret=secret,
-            timestamp=x_outpero_timestamp,
-            signature_header=x_outpero_signature,
-            raw_body=raw,
-            max_age_seconds=settings.outpero_webhook_max_age_seconds,
-        )
-        if not ok:
-            logger.warning("outpero_webhook_invalid_signature workspace=%s", workspace_id)
-            raise HTTPException(status_code=401, detail="Invalid Outpero webhook signature")
+    if not secret:
+        logger.warning("outpero_webhook_missing_secret workspace=%s", workspace_id)
+        raise HTTPException(status_code=503, detail="Webhook signing secret not configured")
+    ok = verify_outpero_signature(
+        secret=secret,
+        timestamp=x_outpero_timestamp,
+        signature_header=x_outpero_signature,
+        raw_body=raw,
+        max_age_seconds=settings.outpero_webhook_max_age_seconds,
+    )
+    if not ok:
+        logger.warning("outpero_webhook_invalid_signature workspace=%s", workspace_id)
+        raise HTTPException(status_code=401, detail="Invalid Outpero webhook signature")
 
     event_key = build_event_key(payload)
     existing = db.execute(
@@ -1136,7 +1398,14 @@ def outpero_action_check_stay_availability(
     """Outpero Custom API: live V-Farms estate availability + short-lived quote."""
     from app.services.vfarms.actions import check_stay_availability
 
-    _resolve_action_agent(db, workspace_id, x_outpero_agent_slug, x_outpero_action_secret)
+    agent = _resolve_action_agent(db, workspace_id, x_outpero_agent_slug, x_outpero_action_secret)
+    # Auth is action_secret → agent. Outpero live employees (e.g. Asha) may send a slug
+    # that differs from the Karyuk-registered slug (e.g. Harish) for the same workspace secret.
+    if (
+        agent.workspace_id != get_settings().vfarms_availability_workspace_id
+        or agent.status != "active"
+    ):
+        raise HTTPException(status_code=403, detail="Stay availability is unavailable for this agent")
     return check_stay_availability(
         db,
         workspace_id=workspace_id,
@@ -1174,6 +1443,10 @@ def outpero_action_create_stay_reservation(
         guest_phone=body.guest_phone or body.guestPhone,
         attempt_key=body.attempt_key or body.attemptKey,
         caller_confirmed=confirmed,
+        caller_accepted_booking_terms=bool(
+            body.caller_accepted_booking_terms or body.callerAcceptedBookingTerms
+        ),
+        booking_terms_version=body.booking_terms_version or body.bookingTermsVersion,
     )
 
 
@@ -1204,6 +1477,58 @@ def outpero_action_create_staff_followup(
         reason=(body.reason or "guest_requested_help").strip() or "guest_requested_help",
         details=details,
         caller_phone=body.caller_phone or body.phone,
+    )
+
+
+@webhook_router.post("/{workspace_id}/actions/hold_stay_for_callback")
+def outpero_action_hold_stay_for_callback(
+    workspace_id: UUID,
+    body: HoldStayForCallbackRequest,
+    db: Session = Depends(get_db),
+    x_outpero_action_secret: str | None = Header(default=None, alias="X-Outpero-Action-Secret"),
+    x_outpero_agent_slug: str | None = Header(default=None, alias="X-Outpero-Agent-Slug"),
+) -> dict[str, Any]:
+    """Outpero Custom API: after accept + callback agreement, hold dates and open one staff handoff."""
+    from app.services.vfarms.hold_handoff import hold_stay_for_callback
+
+    _resolve_action_agent(db, workspace_id, x_outpero_agent_slug, x_outpero_action_secret)
+    accepted = bool(body.caller_accepted_quote or body.callerAcceptedQuote)
+    agreed = bool(body.caller_agreed_callback or body.callerAgreedCallback)
+    terms_ok = bool(body.caller_accepted_booking_terms or body.callerAcceptedBookingTerms)
+    return hold_stay_for_callback(
+        db,
+        workspace_id=workspace_id,
+        quote_ref=(body.quote_ref or body.quoteRef or ""),
+        guest_name=body.guest_name or body.guestName,
+        callback_phone=body.callback_phone or body.callbackPhone,
+        caller_phone=body.caller_phone or body.phone,
+        preferred_check_in_time=body.preferred_check_in_time or body.preferredCheckInTime,
+        preferred_check_out_time=body.preferred_check_out_time or body.preferredCheckOutTime,
+        caller_accepted_quote=accepted,
+        caller_agreed_callback=agreed,
+        caller_accepted_booking_terms=terms_ok,
+        booking_terms_version=body.booking_terms_version or body.bookingTermsVersion,
+        call_id=body.call_id or body.outpero_call_id,
+        provider_call_id=body.provider_call_id or body.providerCallId,
+    )
+
+
+@webhook_router.post("/{workspace_id}/actions/lookup_hold_by_quote")
+def outpero_action_lookup_hold_by_quote(
+    workspace_id: UUID,
+    body: LookupHoldRequest,
+    db: Session = Depends(get_db),
+    x_outpero_action_secret: str | None = Header(default=None, alias="X-Outpero-Action-Secret"),
+    x_outpero_agent_slug: str | None = Header(default=None, alias="X-Outpero-Agent-Slug"),
+) -> dict[str, Any]:
+    """Outpero Custom API: exact hold lookup after timeout — never extends or recreates."""
+    from app.services.vfarms.hold_handoff import lookup_hold_by_quote
+
+    _resolve_action_agent(db, workspace_id, x_outpero_agent_slug, x_outpero_action_secret)
+    return lookup_hold_by_quote(
+        db,
+        workspace_id=workspace_id,
+        quote_ref=(body.quote_ref or body.quoteRef or ""),
     )
 
 

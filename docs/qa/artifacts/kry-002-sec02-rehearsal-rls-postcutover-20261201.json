@@ -1,0 +1,83 @@
+{
+  "identity": [
+    "karyuk_runtime",
+    "karyuk_runtime",
+    "karyuk_cc_rehearsal"
+  ],
+  "flags": [
+    false,
+    false,
+    true
+  ],
+  "no_context_calls": 0,
+  "enter": {
+    "forged": "ProgrammingError:(psycopg.errors.RaiseException) workspace membership not verified",
+    "a_calls": 255,
+    "a_gucs": [
+      "b96e99eb-2bda-4bdd-9aa9-ba9bc43762e3",
+      "8405ee53-bff9-4745-b3bd-391e55baf0fc"
+    ],
+    "b_calls": 0,
+    "b_expected": 0,
+    "synthetic_err": "IntegrityError:(psycopg.errors.NotNullViolation) null value in column \"duration_seconds\" of relation \"calls\" violates not-null constraint"
+  },
+  "pool_cleanup": {
+    "calls_after_clear": 0
+  },
+  "app_usage": true,
+  "calls_select": true,
+  "memberships_no_actor": 0,
+  "pairs": [
+    [
+      "Dev Workspace",
+      "b96e99eb",
+      255
+    ],
+    [
+      "QA Isolation Tenant",
+      "5699a8a6",
+      0
+    ]
+  ],
+  "write_checks": {
+    "same_tenant_insert": 1,
+    "cross_tenant_insert": "denied:ProgrammingError:42501",
+    "deleted": 0
+  },
+  "rehearsal_api": {
+    "health": {
+      "status": "ok",
+      "modules": "m01-m15",
+      "voice_build_sha": "kry-002-tenant-security-a567b69-rehearsal-rls"
+    },
+    "workspaces_status": 200,
+    "workspace_count": 2,
+    "calls_a_status": 200,
+    "calls_a_count": 267,
+    "calls_b_status": 200,
+    "calls_b_count": 0,
+    "cross_get_status": 404,
+    "api_pid": "505701",
+    "effective_dsn": {
+      "user": "karyuk_runtime",
+      "host": "127.0.0.1",
+      "port": 5436,
+      "db": "karyuk_cc_rehearsal"
+    },
+    "runtime_sql_identity": [
+      "karyuk_runtime",
+      "karyuk_cc_rehearsal",
+      false,
+      false
+    ]
+  },
+  "write_checks_clean": {
+    "inserted": 1,
+    "cross_insert": "denied:ProgrammingError:42501",
+    "deleted": 1,
+    "counts_before_after": [
+      267,
+      267
+    ]
+  }
+}

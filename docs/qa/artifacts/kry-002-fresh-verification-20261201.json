@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-12-01T07:24:37Z",
+  "ticket": "KAN-7 / KRY-002",
+  "label": "fresh_verification_post_rehearsal_cutover",
+  "prior_artifact": "docs/qa/artifacts/kry-002-tenant-security-20261201.json",
+  "prior_reported_as_evidence": true,
+  "deployed": {
+    "pilot_api_8010_health_expected": "kry-002-tenant-security-a567b69",
+    "rehearsal_api_8014_health": "kry-002-tenant-security-a567b69-rehearsal-rls",
+    "web": "karyuk-web:local"
+  },
+  "cases": {
+    "SEC02_runtime_rls": {
+      "status": "PASS",
+      "scope": "rehearsal karyuk_cc_rehearsal via karyuk_runtime",
+      "evidence": [
+        "docs/qa/artifacts/kry-002-sec02-role-audit-20261201.json",
+        "docs/qa/artifacts/kry-002-sec02-rehearsal-cutover.sql",
+        "docs/qa/artifacts/kry-002-sec02-rehearsal-cutover-rollback.sql",
+        "docs/qa/artifacts/kry-002-sec02-rehearsal-rls-postcutover-20261201.json"
+      ],
+      "effective_role": {
+        "user": "karyuk_runtime",
+        "superuser": false,
+        "bypassrls": false
+      },
+      "checks": {
+        "no_context_calls": 0,
+        "forged_enter": "workspace membership not verified",
+        "enter_a_calls": 255,
+        "enter_b_calls": 0,
+        "clear_context_calls": 0,
+        "same_tenant_insert_delete": "PASS",
+        "cross_tenant_insert": "denied:42501",
+        "rehearsal_api_cross_get": 404
+      },
+      "pilot_8010": "unchanged \u2014 still BYPASSRLS karyuk; pilot read-only; cutover not applied to live"
+    },
+    "SEC01_interactive_google": {
+      "status": "BLOCKED",
+      "evidence": "docs/qa/artifacts/kry-002-sec01-interactive-20261201.json",
+      "reached": "Google OAuth identifier page for wayfinderops.com",
+      "outstanding": "Account holder interactive completion for approved admin + customer-only"
+    }
+  },
+  "regressions": "22 passed (role_gates, outpero webhooks, tenant_call_access subset, private_access)"
+}
